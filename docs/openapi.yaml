@@ -1,0 +1,82 @@
+openapi: 3.0.3
+info:
+  title: Heron Fleet API
+  version: 1.0.0
+  description: Multi-tenant fleet inspection API. See api-reference.md for the full route catalogue and request details.
+servers:
+  - url: http://localhost:8080/api/v1
+security:
+  - bearerAuth: []
+paths:
+  /health/live:
+    get:
+      security: []
+      summary: Liveness check
+      responses:
+        '200': { description: API process is alive }
+  /health/ready:
+    get:
+      security: []
+      summary: Dependency readiness check
+      responses:
+        '200': { description: Database, Redis and object storage are ready }
+        '503': { description: One or more dependencies are unavailable }
+  /auth/login:
+    post:
+      security: []
+      summary: Sign in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [organisationSlug, email, password]
+              properties:
+                organisationSlug: { type: string }
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        '200': { description: Access and refresh tokens }
+        '401': { description: Invalid credentials }
+  /vehicles:
+    get:
+      summary: List organisation vehicles
+      responses:
+        '200': { description: Vehicle list }
+    post:
+      summary: Create a vehicle (Admin)
+      responses:
+        '201': { description: Vehicle created }
+  /inspections:
+    get:
+      summary: List inspections
+      responses:
+        '200': { description: Inspection list }
+    post:
+      summary: Create inspection (Admin or Fleet Manager)
+      responses:
+        '201': { description: Inspection created }
+  /inspection-reports/upload:
+    post:
+      summary: Upload a PDF inspection report
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                inspectionId: { type: string }
+                vehicleRegistration: { type: string }
+      responses:
+        '202': { description: PDF accepted for asynchronous extraction }
+        '413': { description: PDF exceeds 10 MiB }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

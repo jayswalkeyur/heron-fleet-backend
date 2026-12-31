@@ -1,0 +1,134 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: heron-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_local_password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-heron_fleet}
+      MYSQL_USER: ${MYSQL_USER:-heron}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-heron_local_password}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-${MYSQL_ROOT_PASSWORD:-root_local_password}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: heron-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    image: minio/minio:latest
+    container_name: heron-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-heron_local_access}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-heron_local_secret_change_me}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      - minio
+    entrypoint: ["/bin/sh", "-c"]
+    command: >-
+      until mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD}; do sleep 2; done;
+      mc mb --ignore-existing local/$${S3_BUCKET}; mc anonymous set none local/$${S3_BUCKET}
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-heron_local_access}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-heron_local_secret_change_me}
+      S3_BUCKET: ${S3_BUCKET:-heron-inspection-reports}
+    restart: "no"
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: heron-mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  api1:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: 4000
+      API_INSTANCE_ID: api-1
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+    expose: ["4000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  api2:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: 4000
+      API_INSTANCE_ID: api-2
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+    expose: ["4000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  worker:
+    build: .
+    command: ["npm", "run", "worker"]
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api1: { condition: service_healthy }
+      api2: { condition: service_healthy }
+
+volumes:
+  mysql_data:
+  redis_data:
+  minio_data:

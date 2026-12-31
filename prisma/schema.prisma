@@ -1,0 +1,578 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum UserRole {
+  INSPECTOR
+  FLEET_MANAGER
+  ADMIN
+}
+enum VehicleType {
+  VAN
+  TRUCK
+  CAR
+  TRAILER
+}
+enum DistanceUnit {
+  KM
+  MILES
+}
+enum InspectionStatus {
+  SCHEDULED
+  INSPECTED
+  IN_REVIEW
+  DEFECTS_FOUND
+  REPAIRED
+  CLEARED
+  CANCELLED
+}
+enum ProcessingStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+enum DefectSeverity {
+  NONE
+  MINOR
+  MAJOR
+  CRITICAL
+}
+enum SignOffStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REASSIGNED
+}
+enum RuleOutcome {
+  REQUIRE_SIGN_OFF
+  AUTO_GROUND
+}
+enum RuleField {
+  HIGHEST_SEVERITY
+  VEHICLE_TYPE
+  DEPOT
+  ODOMETER
+}
+enum RuleOperator {
+  EQUALS
+  NOT_EQUALS
+  GREATER_THAN
+  LESS_THAN
+  IS_ONE_OF
+}
+enum RuleLogicOperator {
+  AND
+  OR
+}
+enum SignOffGroup {
+  ALL_FLEET_MANAGERS
+  ALL_ADMINS
+  NAMED_USERS
+}
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+enum ScheduleStatus {
+  SCHEDULED
+  CANCELLED
+  COMPLETED
+}
+enum ApiKeyMode {
+  READ_ONLY
+  READ_WRITE
+}
+enum ExportStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+enum NotificationType {
+  SIGN_OFF_REQUEST
+  DEFECTS_FOUND
+  VEHICLE_GROUNDED
+  INSPECTION_UPDATE
+  SYSTEM
+}
+enum WebhookEvent {
+  INSPECTION_STATUS_CHANGED
+  INSPECTION_CLEARED
+  VEHICLE_GROUNDED
+}
+
+model Organisation {
+  id                    String   @id @default(cuid()) @db.VarChar(30)
+  name                  String   @db.VarChar(160)
+  slug                  String   @unique @db.VarChar(100)
+  timezone              String   @default("UTC") @db.VarChar(80)
+  distanceUnit          DistanceUnit @default(KM) @map("distance_unit")
+  inspectionIntervalDays Int     @default(42) @map("inspection_interval_days")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+  users                 User[]
+  depots                Depot[]
+  drivers               Driver[]
+  vehicles              Vehicle[]
+  inspections           Inspection[]
+  rules                 InspectionRule[]
+  schedules             InspectionSchedule[]
+  apiKeys               ApiKey[]
+  webhooks              Webhook[]
+  auditLogs             AuditLog[]
+  notifications         Notification[]
+  exportJobs            ExportJob[]
+
+  @@map("organisations")
+}
+
+model User {
+  id                    String   @id @default(cuid()) @db.VarChar(30)
+  organisationId        String   @db.VarChar(30) @map("organisation_id")
+  depotId               String?  @db.VarChar(30) @map("depot_id")
+  email                 String   @db.VarChar(191)
+  passwordHash          String   @db.VarChar(255) @map("password_hash")
+  firstName             String   @db.VarChar(100) @map("first_name")
+  lastName              String   @db.VarChar(100) @map("last_name")
+  role                  UserRole
+  timezone              String   @default("UTC") @db.VarChar(80)
+  isActive              Boolean  @default(true) @map("is_active")
+  lastLoginAt           DateTime? @map("last_login_at")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+  organisation          Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  depot                 Depot? @relation(fields: [depotId], references: [id], onDelete: SetNull)
+  assignedInspections   Inspection[] @relation("AssignedInspector")
+  uploadedReports       InspectionReport[] @relation("ReportUploader")
+  submittedInspections  Inspection[] @relation("SubmittedBy")
+  signOffs              SignOff[] @relation("SignOffActor")
+  assignedSignOffs      SignOff[] @relation("SignOffAssignee")
+  repairs               Repair[] @relation("RepairRecorder")
+  inspectionHistory     InspectionHistory[]
+  createdRules          InspectionRule[] @relation("RuleCreator")
+  createdSchedules      InspectionSchedule[] @relation("ScheduleCreator")
+  assignedSchedules     InspectionSchedule[] @relation("AssignedScheduleInspector")
+  createdApiKeys        ApiKey[] @relation("ApiKeyCreator")
+  createdWebhooks       Webhook[] @relation("WebhookCreator")
+  auditLogs             AuditLog[]
+  notifications         Notification[]
+  exportJobs            ExportJob[]
+  refreshTokens         RefreshToken[]
+
+  @@unique([organisationId, email])
+  @@index([organisationId, role, isActive])
+  @@map("users")
+}
+
+model Depot {
+  id             String   @id @default(cuid()) @db.VarChar(30)
+  organisationId String   @db.VarChar(30) @map("organisation_id")
+  name           String   @db.VarChar(120)
+  code           String   @db.VarChar(40)
+  address        String?  @db.VarChar(500)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  users          User[]
+  vehicles       Vehicle[]
+  inspections    Inspection[]
+
+  @@unique([organisationId, code])
+  @@index([organisationId, name])
+  @@map("depots")
+}
+
+model Driver {
+  id                    String   @id @default(cuid()) @db.VarChar(30)
+  organisationId        String   @db.VarChar(30) @map("organisation_id")
+  name                  String   @db.VarChar(160)
+  licenceNumberEncrypted String  @db.Text @map("licence_number_encrypted")
+  licenceNumberLast4    String?  @db.VarChar(4) @map("licence_number_last4")
+  isActive              Boolean  @default(true) @map("is_active")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+  organisation          Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  vehicles              Vehicle[]
+
+  @@index([organisationId, name])
+  @@map("drivers")
+}
+
+model Vehicle {
+  id                String   @id @default(cuid()) @db.VarChar(30)
+  organisationId    String   @db.VarChar(30) @map("organisation_id")
+  depotId           String   @db.VarChar(30) @map("depot_id")
+  driverId          String?  @db.VarChar(30) @map("driver_id")
+  registration      String   @db.VarChar(30)
+  type              VehicleType
+  currentOdometer   Decimal? @db.Decimal(14, 3) @map("current_odometer")
+  odometerUnit      DistanceUnit? @map("odometer_unit")
+  isGrounded        Boolean  @default(false) @map("is_grounded")
+  groundingReason   String?  @db.Text @map("grounding_reason")
+  groundedAt        DateTime? @map("grounded_at")
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  organisation      Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  depot             Depot @relation(fields: [depotId], references: [id], onDelete: Restrict)
+  driver            Driver? @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  inspections       Inspection[]
+  schedules         InspectionSchedule[]
+
+  @@unique([organisationId, registration])
+  @@index([organisationId, depotId, isActive])
+  @@index([organisationId, isGrounded])
+  @@map("vehicles")
+}
+
+model Inspection {
+  id                  String   @id @default(cuid()) @db.VarChar(30)
+  organisationId      String   @db.VarChar(30) @map("organisation_id")
+  vehicleId           String   @db.VarChar(30) @map("vehicle_id")
+  depotId             String   @db.VarChar(30) @map("depot_id")
+  assignedInspectorId String?  @db.VarChar(30) @map("assigned_inspector_id")
+  submittedById       String?  @db.VarChar(30) @map("submitted_by_id")
+  scheduleId          String?  @unique @db.VarChar(30) @map("schedule_id")
+  status              InspectionStatus @default(SCHEDULED)
+  inspectionDate      DateTime? @db.Date @map("inspection_date")
+  inspectorName       String?  @db.VarChar(160) @map("inspector_name")
+  odometerValue       Decimal? @db.Decimal(14, 3) @map("odometer_value")
+  odometerUnit        DistanceUnit? @map("odometer_unit")
+  defectCount         Int?     @map("defect_count")
+  highestSeverity     DefectSeverity? @map("highest_severity")
+  extractedConfidence Json?    @map("extracted_confidence")
+  matchedRuleId       String?  @db.VarChar(30) @map("matched_rule_id")
+  priority            Priority @default(NORMAL)
+  version             Int      @default(1)
+  submittedAt         DateTime? @map("submitted_at")
+  clearedAt           DateTime? @map("cleared_at")
+  nextDueDate         DateTime? @db.Date @map("next_due_date")
+  cancelReason        String?  @db.Text @map("cancel_reason")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+  organisation        Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  vehicle             Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  depot               Depot @relation(fields: [depotId], references: [id], onDelete: Restrict)
+  assignedInspector   User? @relation("AssignedInspector", fields: [assignedInspectorId], references: [id], onDelete: SetNull)
+  submittedBy         User? @relation("SubmittedBy", fields: [submittedById], references: [id], onDelete: SetNull)
+  schedule            InspectionSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  matchedRule         InspectionRule? @relation("MatchedRule", fields: [matchedRuleId], references: [id], onDelete: SetNull)
+  reports             InspectionReport[]
+  items               InspectionItem[]
+  defects             Defect[]
+  signOffs            SignOff[]
+  repairs             Repair[]
+  history             InspectionHistory[]
+
+  @@index([organisationId, status, updatedAt])
+  @@index([organisationId, vehicleId, inspectionDate])
+  @@index([organisationId, depotId, status])
+  @@index([organisationId, assignedInspectorId, status])
+  @@index([organisationId, nextDueDate])
+  @@map("inspections")
+}
+
+model InspectionSchedule {
+  id                  String   @id @default(cuid()) @db.VarChar(30)
+  organisationId      String   @db.VarChar(30) @map("organisation_id")
+  vehicleId           String   @db.VarChar(30) @map("vehicle_id")
+  assignedInspectorId String?  @db.VarChar(30) @map("assigned_inspector_id")
+  createdById         String   @db.VarChar(30) @map("created_by_id")
+  dueDate             DateTime @db.Date @map("due_date")
+  status              ScheduleStatus @default(SCHEDULED)
+  cancelReason        String?  @db.Text @map("cancel_reason")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+  organisation        Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  vehicle             Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  assignedInspector   User? @relation("AssignedScheduleInspector", fields: [assignedInspectorId], references: [id], onDelete: SetNull)
+  createdBy           User @relation("ScheduleCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  inspection          Inspection?
+
+  @@index([organisationId, dueDate, status])
+  @@index([organisationId, assignedInspectorId, status])
+  @@map("inspection_schedules")
+}
+
+model InspectionReport {
+  id                String   @id @default(cuid()) @db.VarChar(30)
+  inspectionId      String   @db.VarChar(30) @map("inspection_id")
+  uploadedById      String   @db.VarChar(30) @map("uploaded_by_id")
+  originalFilename  String   @db.VarChar(255) @map("original_filename")
+  objectKey         String   @db.VarChar(500) @map("object_key")
+  mimeType          String   @db.VarChar(100) @map("mime_type")
+  sizeBytes         Int      @map("size_bytes")
+  sha256            String   @db.Char(64)
+  processingStatus  ProcessingStatus @default(PENDING) @map("processing_status")
+  processingError   String?  @db.Text @map("processing_error")
+  extractedText     String?  @db.LongText @map("extracted_text")
+  uploadedAt        DateTime @default(now()) @map("uploaded_at")
+  processedAt       DateTime? @map("processed_at")
+  inspection        Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  uploadedBy        User @relation("ReportUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([inspectionId, uploadedAt])
+  @@index([processingStatus, uploadedAt])
+  @@unique([inspectionId, sha256])
+  @@map("inspection_reports")
+}
+
+model InspectionItem {
+  id            String   @id @default(cuid()) @db.VarChar(30)
+  inspectionId  String   @db.VarChar(30) @map("inspection_id")
+  itemName      String   @db.VarChar(160) @map("item_name")
+  result        String?  @db.VarChar(80)
+  severity      DefectSeverity?
+  description   String?  @db.Text
+  confidence    Decimal? @db.Decimal(4, 3)
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at")
+  inspection    Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@index([inspectionId, sortOrder])
+  @@map("inspection_items")
+}
+
+model Defect {
+  id            String   @id @default(cuid()) @db.VarChar(30)
+  inspectionId  String   @db.VarChar(30) @map("inspection_id")
+  itemName      String   @db.VarChar(160) @map("item_name")
+  severity      DefectSeverity
+  description   String   @db.Text
+  isResolved    Boolean  @default(false) @map("is_resolved")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  inspection    Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  repairs       Repair[]
+
+  @@index([inspectionId, severity])
+  @@map("defects")
+}
+
+model InspectionRule {
+  id              String   @id @default(cuid()) @db.VarChar(30)
+  organisationId  String   @db.VarChar(30) @map("organisation_id")
+  createdById     String   @db.VarChar(30) @map("created_by_id")
+  name            String   @db.VarChar(160)
+  description     String?  @db.Text
+  priorityOrder   Int      @default(0) @map("priority_order")
+  isEnabled       Boolean  @default(true) @map("is_enabled")
+  logicOperator   RuleLogicOperator @default(AND) @map("logic_operator")
+  outcome         RuleOutcome
+  signOffCount    Int?     @map("sign_off_count")
+  signOffGroup    SignOffGroup? @map("sign_off_group")
+  namedUserIds    Json?    @map("named_user_ids")
+  priority        Priority @default(NORMAL)
+  groundingReason String?  @db.Text @map("grounding_reason")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  organisation    Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  createdBy       User @relation("RuleCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  conditions      RuleCondition[]
+  matchedInspections Inspection[] @relation("MatchedRule")
+
+  @@index([organisationId, isEnabled, priorityOrder])
+  @@map("inspection_rules")
+}
+
+model RuleCondition {
+  id          String   @id @default(cuid()) @db.VarChar(30)
+  ruleId      String   @db.VarChar(30) @map("rule_id")
+  field       RuleField
+  operator    RuleOperator
+  value       Json
+  sortOrder   Int      @default(0) @map("sort_order")
+  rule        InspectionRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@index([ruleId, sortOrder])
+  @@map("rule_conditions")
+}
+
+model SignOff {
+  id             String   @id @default(cuid()) @db.VarChar(30)
+  inspectionId   String   @db.VarChar(30) @map("inspection_id")
+  assignedToId   String?  @db.VarChar(30) @map("assigned_to_id")
+  actorId        String?  @db.VarChar(30) @map("actor_id")
+  status         SignOffStatus @default(PENDING)
+  comment        String?  @db.Text
+  signedAt       DateTime? @map("signed_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  inspection     Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  assignedTo     User? @relation("SignOffAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  actor          User? @relation("SignOffActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([inspectionId, status])
+  @@index([assignedToId, status])
+  @@map("sign_offs")
+}
+
+model Repair {
+  id              String   @id @default(cuid()) @db.VarChar(30)
+  inspectionId    String   @db.VarChar(30) @map("inspection_id")
+  defectId         String?  @db.VarChar(30) @map("defect_id")
+  recordedById     String   @db.VarChar(30) @map("recorded_by_id")
+  workOrderRef     String   @db.VarChar(120) @map("work_order_ref")
+  description      String   @db.Text
+  repairedAt       DateTime @default(now()) @map("repaired_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+  inspection       Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  defect           Defect? @relation(fields: [defectId], references: [id], onDelete: SetNull)
+  recordedBy       User @relation("RepairRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([inspectionId, repairedAt])
+  @@map("repairs")
+}
+
+model InspectionHistory {
+  id            String   @id @default(cuid()) @db.VarChar(30)
+  inspectionId  String   @db.VarChar(30) @map("inspection_id")
+  actorId       String?  @db.VarChar(30) @map("actor_id")
+  action        String   @db.VarChar(100)
+  fromStatus    InspectionStatus? @map("from_status")
+  toStatus      InspectionStatus? @map("to_status")
+  changes       Json?
+  reason        String?  @db.Text
+  createdAt     DateTime @default(now()) @map("created_at")
+  inspection   Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  actor         User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([inspectionId, createdAt])
+  @@map("inspection_history")
+}
+
+model ApiKey {
+  id              String   @id @default(cuid()) @db.VarChar(30)
+  organisationId  String   @db.VarChar(30) @map("organisation_id")
+  createdById     String   @db.VarChar(30) @map("created_by_id")
+  name            String   @db.VarChar(120)
+  keyPrefix       String   @db.VarChar(16) @map("key_prefix")
+  keyHash         String   @db.Char(64) @unique @map("key_hash")
+  mode            ApiKeyMode @default(READ_ONLY)
+  lastUsedAt      DateTime? @map("last_used_at")
+  expiresAt       DateTime? @map("expires_at")
+  revokedAt       DateTime? @map("revoked_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  organisation    Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  createdBy       User @relation("ApiKeyCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  auditLogs       AuditLog[]
+
+  @@index([organisationId, revokedAt])
+  @@map("api_keys")
+}
+
+model Webhook {
+  id              String   @id @default(cuid()) @db.VarChar(30)
+  organisationId  String   @db.VarChar(30) @map("organisation_id")
+  createdById     String   @db.VarChar(30) @map("created_by_id")
+  name            String   @db.VarChar(120)
+  endpointUrl     String   @db.VarChar(1000) @map("endpoint_url")
+  secretEncrypted String   @db.Text @map("secret_encrypted")
+  events          Json
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  organisation    Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  createdBy       User @relation("WebhookCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  deliveries      WebhookDelivery[]
+
+  @@index([organisationId, isActive])
+  @@map("webhooks")
+}
+
+model WebhookDelivery {
+  id             String   @id @default(cuid()) @db.VarChar(30)
+  webhookId      String   @db.VarChar(30) @map("webhook_id")
+  event          WebhookEvent
+  payload        Json
+  responseCode   Int?     @map("response_code")
+  responseBody   String?  @db.Text @map("response_body")
+  attemptCount   Int      @default(0) @map("attempt_count")
+  nextAttemptAt  DateTime? @map("next_attempt_at")
+  deliveredAt    DateTime? @map("delivered_at")
+  lastError      String?  @db.Text @map("last_error")
+  createdAt      DateTime @default(now()) @map("created_at")
+  webhook        Webhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([webhookId, createdAt])
+  @@index([deliveredAt, nextAttemptAt])
+  @@map("webhook_deliveries")
+}
+
+model AuditLog {
+  id              String   @id @default(cuid()) @db.VarChar(30)
+  organisationId  String   @db.VarChar(30) @map("organisation_id")
+  actorId         String?  @db.VarChar(30) @map("actor_id")
+  apiKeyId        String?  @db.VarChar(30) @map("api_key_id")
+  entityType      String   @db.VarChar(80) @map("entity_type")
+  entityId        String   @db.VarChar(30) @map("entity_id")
+  action          String   @db.VarChar(100)
+  before          Json?
+  after           Json?
+  ipAddress       String?  @db.VarChar(45) @map("ip_address")
+  userAgent       String?  @db.VarChar(500) @map("user_agent")
+  createdAt       DateTime @default(now()) @map("created_at")
+  organisation    Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  actor           User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  apiKey          ApiKey? @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, createdAt])
+  @@index([organisationId, entityType, entityId])
+  @@map("audit_logs")
+}
+
+model Notification {
+  id              String   @id @default(cuid()) @db.VarChar(30)
+  organisationId  String   @db.VarChar(30) @map("organisation_id")
+  userId          String   @db.VarChar(30) @map("user_id")
+  type            NotificationType
+  title           String   @db.VarChar(180)
+  message         String   @db.Text
+  data            Json?
+  readAt          DateTime? @map("read_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  organisation    Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  user            User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model ExportJob {
+  id              String   @id @default(cuid()) @db.VarChar(30)
+  organisationId  String   @db.VarChar(30) @map("organisation_id")
+  requestedById   String   @db.VarChar(30) @map("requested_by_id")
+  status          ExportStatus @default(QUEUED)
+  filters         Json
+  objectKey       String?  @db.VarChar(500) @map("object_key")
+  failureReason   String?  @db.Text @map("failure_reason")
+  expiresAt       DateTime? @map("expires_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  completedAt     DateTime? @map("completed_at")
+  organisation    Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  requestedBy     User @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+
+  @@index([organisationId, status, createdAt])
+  @@map("export_jobs")
+}
+
+model RefreshToken {
+  id          String   @id @default(cuid()) @db.VarChar(30)
+  userId      String   @db.VarChar(30) @map("user_id")
+  tokenHash   String   @db.Char(64) @unique @map("token_hash")
+  expiresAt   DateTime @map("expires_at")
+  revokedAt   DateTime? @map("revoked_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("refresh_tokens")
+}
