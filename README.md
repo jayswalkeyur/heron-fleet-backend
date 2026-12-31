@@ -167,29 +167,52 @@ cp .env.example .env
 Use the following as a configuration reference. The application should be configured with the variable names expected by its environment validation and service implementations.
 
 ```env
-# Application
 NODE_ENV=development
 PORT=4000
-CLIENT_URL=http://localhost:5173
+APP_NAME=Heron Fleet API
+API_INSTANCE_ID=api-local
+LOG_LEVEL=debug
 
-# MySQL Database
-DATABASE_URL="mysql://root:YOUR_MYSQL_PASSWORD@localhost:3306/heron_fleet"
+# MySQL 8 (Docker creates this database and application user on first startup)
+MYSQL_ROOT_PASSWORD=root_local_password
+MYSQL_DATABASE=heron_fleet
+MYSQL_USER=heron
+MYSQL_PASSWORD=heron_local_password
+DATABASE_URL=
 
-# JWT Authentication
-JWT_ACCESS_SECRET=replace_with_a_long_random_access_secret
-JWT_REFRESH_SECRET=replace_with_a_different_long_random_refresh_secret
-
-# S3-Compatible Object Storage
-S3_ENDPOINT=http://localhost:9000
-S3_BUCKET=heron-fleet
-S3_ACCESS_KEY=your_storage_access_key
-S3_SECRET_KEY=your_storage_secret_key
-
-# Driver Licence Encryption
-DRIVER_LICENCE_ENCRYPTION_KEY=replace_with_64_character_hex_key
-
-# Redis
+# Redis - Disabled for local development
 REDIS_ENABLED=false
+REDIS_URL=
+REDIS_HOST=
+REDIS_PORT=6379
+REDIS_PASSWORD=
+
+# JWT - replace with long random secrets outside local development
+JWT_ACCESS_SECRET=replace-with-at-least-32-characters-access-secret
+JWT_REFRESH_SECRET=replace-with-at-least-32-characters-refresh-secret
+JWT_ACCESS_TTL=15m
+JWT_REFRESH_TTL=7d
+
+# S3-compatible local MinIO
+S3_ENDPOINT=http://minio:9000
+S3_REGION=us-east-1
+S3_BUCKET=heron-inspection-reports
+S3_ACCESS_KEY=heron_local_access
+S3_SECRET_KEY=heron_local_secret_change_me
+S3_FORCE_PATH_STYLE=true
+
+# Browser origins, comma-separated
+CORS_ORIGINS=http://localhost:5173
+
+# Upload limit in bytes (10 MiB)
+MAX_PDF_SIZE_BYTES=10485760
+
+# Encryption key for driver licence numbers: 64 hexadecimal characters (32 bytes)
+DRIVER_LICENCE_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+SMTP_HOST=mailpit
+SMTP_PORT=1025
+SMTP_FROM=noreply@heronfleet.local
 ```
 
 **Important environment notes:**
